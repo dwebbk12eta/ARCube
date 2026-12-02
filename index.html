@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebAR Merge Cube - MindAR + Three.js</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    #ar-container { width: 100vw; height: 100vh; position: relative; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+        "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ar-container"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { MindARThree } from 'mindar-image-three';
+
+    // 1. Initialize MindAR with your 6-face compiled target
+    const mindarThree = new MindARThree({
+      container: document.querySelector('#ar-container'),
+      imageTargetSrc: './cube.mind',
+      maxTrack: 2, // Allows smooth handoffs when rotating between two visible faces
+      filterMinCF: 0.0001, // Reduces jitter when holding the cube still
+      filterBeta: 0.001
+    });
+
+    const { renderer, scene, camera } = mindarThree;
+
+    // Add basic lighting for 3D models
+    const light = new THREE.HemisphereLight(0xffffff, 0xbbbbff, 1.5);
+    scene.add(light);
+
+    // Helper: Creates the 3D object you want floating inside the cube
+    function createVirtualObject() {
+      const group = new THREE.Group();
+      const mesh = new THREE.Mesh(
+        new THREE.TorusKnotGeometry(0.22, 0.07, 64, 16),
+        new THREE.MeshStandardMaterial({ color: 0x00d2ff, roughness: 0.3 })
+      );
+      group.add(mesh);
+      return group;
+    }
+
+    // 2. Define rotations matching the order you uploaded faces to cube.mind
+    // Index: 0=Front, 1=Back, 2=Left, 3=Right, 4=Top, 5=Bottom
+    const faceTransforms = [
+      { rot: [0, 0, 0] },                // 0: Front
+      { rot: [0, Math.PI, 0] },          // 1: Back
+      { rot: [0, Math.PI / 2, 0] },      // 2: Left
+      { rot: [0, -Math.PI / 2, 0] },     // 3: Right
+      { rot: [-Math.PI / 2, 0, 0] },     // 4: Top
+      { rot: [Math.PI / 2, 0, 0] }       // 5: Bottom
+    ];
+
+    const centerClones = [];
+
+    // 3. Attach a center-offset pivot to each of the 6 anchors
+    faceTransforms.forEach((face, index) => {
+      const anchor = mindarThree.addAnchor(index);
+      
+      // Shift 0.5 units inward (-Z) to reach the cube's physical center
+      const centerPivot = new THREE.Group();
+      centerPivot.position.set(0, 0, -0.5);
+      centerPivot.rotation.set(...face.rot);
+
+      const model = createVirtualObject();
+      centerPivot.add(model);
+      anchor.group.add(centerPivot);
+      centerClones.push(model);
+
+      // Optional: Hide duplicate renders when two faces are visible simultaneously
+      anchor.onTargetFound = () => { centerPivot.visible = true; };
+      anchor.onTargetLost = () => { centerPivot.visible = false; };
+    });
+
+    // 4. Start AR session and animation loop
+    const start = async () => {
+      await mindarThree.start();
+      renderer.setAnimationLoop(() => {
+        // Keep animations synchronized across all 6 face clones
+        centerClones.forEach((model) => {
+          model.rotation.y += 0.02;
+        });
+        renderer.render(scene, camera);
+      });
+    };
+
+    start();
+  </script>
+</body>
+</html>
